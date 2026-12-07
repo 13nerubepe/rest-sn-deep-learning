@@ -10,7 +10,10 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
+
+import dj_database_url
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -21,12 +24,28 @@ load_dotenv(BASE_DIR / '.env', override=True)
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-rzquh*vl5_(1-@irlu1(+1jt%1ncg&%#y#gt3!49+x8*l-lwnl'
+# En ligne, la clé vient de la variable d'environnement DJANGO_SECRET_KEY ;
+# la valeur par défaut ne sert qu'en local.
+SECRET_KEY = os.environ.get(
+    'DJANGO_SECRET_KEY',
+    'django-insecure-rzquh*vl5_(1-@irlu1(+1jt%1ncg&%#y#gt3!49+x8*l-lwnl',
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# En local DEBUG reste à True ; en ligne on met DJANGO_DEBUG=False.
+DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() == 'true'
 
-ALLOWED_HOSTS = []
+
+def liste_env(nom, defaut=''):
+    """Lit une variable d'environnement « a,b,c » et renvoie ['a', 'b', 'c']."""
+    return [v.strip() for v in os.environ.get(nom, defaut).split(',') if v.strip()]
+
+
+ALLOWED_HOSTS = liste_env('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1')
+# Render fournit automatiquement l'adresse publique du service
+RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
 
 # Application definition
@@ -74,7 +93,11 @@ SPECTACULAR_SETTINGS = {
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:4200",
     "http://127.0.0.1:4200",
-]
+] + liste_env('CORS_ALLOWED_ORIGINS')       # en ligne : l'adresse du frontend (ex. https://mon-app.vercel.app)
+
+CSRF_TRUSTED_ORIGINS = liste_env('CSRF_TRUSTED_ORIGINS')
+if RENDER_EXTERNAL_HOSTNAME:
+    CSRF_TRUSTED_ORIGINS.append(f'https://{RENDER_EXTERNAL_HOSTNAME}')   # pour l'admin Django en ligne
 
 CORS_ALLOW_CREDENTIALS = True
 
@@ -82,6 +105,7 @@ MIDDLEWARE = [
 
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',      # sert les fichiers statiques (Swagger, admin) en ligne
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -120,11 +144,12 @@ WSGI_APPLICATION = 'config.wsgi.application'
 #     }
 # }
 
+# En local : SQLite. En ligne : PostgreSQL via la variable DATABASE_URL (fournie par Render).
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    'default': dj_database_url.config(
+        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        conn_max_age=600,
+    )
 }
 
 # Password validation
@@ -162,6 +187,20 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'             # rempli par « python manage.py collectstatic »
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {
+        'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+        if not DEBUG else 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
+
+# Derrière le proxy HTTPS de Render
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 
 # Email

@@ -1,0 +1,32 @@
+# Déploiement sur Render (Blueprint) : Render lit ce fichier et crée les services.
+# Render > New > Blueprint > choisir ce dépôt.
+databases:
+  - name: rest-sn-deep-learning-db
+    plan: free
+    databaseName: mefa
+    user: mefa
+
+services:
+  # API Django (dossier rest/)
+  - type: web
+    name: rest-sn-deep-learning-api
+    runtime: python
+    plan: free
+    rootDir: rest
+    buildCommand: ./build.sh
+    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: DATABASE_URL
+        fromDatabase:
+          name: rest-sn-deep-learning-db
+          property: connectionString
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false          # à remplir : adresse du frontend, ex. https://mon-app.vercel.app
+      - key: GOOGLE_API_KEY
+        sync: false          # à remplir : clé Gemini pour l'assistant IA
