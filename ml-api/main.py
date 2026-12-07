@@ -17,7 +17,6 @@ import base64                                              # image Grad-CAM renv
 import io                                                  # lecture de l'image reçue en mémoire
 import json                                                # lecture de classes.json
 import math                                                # calcul de l'incertitude (entropie)
-from datetime import date                                  # cache de la prévision (une fois par jour)
 
 import numpy as np                                         # calculs sur les tableaux (Grad-CAM, erreurs)
 import pandas as pd                                        # tableaux de données
@@ -32,6 +31,7 @@ from torchvision import models, transforms                 # architectures CNN e
 DOSSIER = os.path.dirname(os.path.abspath(__file__))       # dossier de l'API
 ARTEFACTS = os.path.join(DOSSIER, "artefacts")             # skin_model.pth, classes.json, merck_prices.csv
 TICKER, HORIZON, N_LAGS = "MRK", 20, 60                    # action Merck, 20 jours, 60 jours d'historique
+START, END = "2015-01-01", "2026-11-25"                    # mêmes dates que le notebook 2 (END exclu : dernier jour = 24/11/2026)
 
 app = FastAPI(title="API Deep Learning – M2 DS",
               description="Classification de maladies de peau (CNN) et prévision du cours de Merck (NeuralProphet)")
@@ -277,45 +277,68 @@ def graphiques():
 
 
 # ------------------------------------------------------------
-# Module 2 : prévision Merck (mêmes réglages que le notebook 2)
+# Module 2 : prévision Merck (alignée sur le notebook 2)
+#   - données du 01/01/2015 au 24/11/2026, comme dans le notebook ;
+#   - la prévision vient de merck_prevision_20j.csv, écrit par le notebook (étape 7-b) :
+#     l'API renvoie donc exactement les chiffres du notebook, sans réentraîner ;
+#   - si ce fichier manque, l'API réentraîne NeuralProphet avec les réglages du notebook.
 # ------------------------------------------------------------
-_cache_prevision = {"jour": None, "resultat": None}         # recalculée une fois par jour
+_cache_prevision = {}                                      # données figées : calculée une seule fois
+
+
+def jours_de_bourse():
+    """Jours ouvrés sans les jours fériés américains (Thanksgiving, Noël...), comme dans le notebook."""
+    from pandas.tseries.holiday import USFederalHolidayCalendar
+    from pandas.tseries.offsets import CustomBusinessDay
+    return CustomBusinessDay(calendar=USFederalHolidayCalendar())
 
 
 def charger_cours():
-    """Cours de Merck depuis Yahoo Finance ; sinon la copie de secours merck_prices.csv."""
-    try:
+    """Cours de Merck jusqu'au 24/11/2026 : copie du notebook (merck_prices.csv), sinon Yahoo Finance."""
+    chemin = os.path.join(ARTEFACTS, "merck_prices.csv")
+    if os.path.exists(chemin):
+        df = pd.read_csv(chemin)
+        source = "merck_prices.csv (notebook 2)"
+    else:
         import yfinance as yf
-        brut = yf.download(TICKER, start="2015-01-01", auto_adjust=True, progress=False)
+        brut = yf.download(TICKER, start=START, end=END, auto_adjust=True, progress=False)
         close = brut["Close"]
         if isinstance(close, pd.DataFrame):
             close = close.iloc[:, 0]
         df = close.reset_index()
         df.columns = ["ds", "y"]
-        if len(df) < 500:
-            raise ValueError("données insuffisantes")
         source = "Yahoo Finance"
-    except Exception:
-        df = pd.read_csv(os.path.join(ARTEFACTS, "merck_prices.csv"))
-        source = "merck_prices.csv (Yahoo Finance indisponible)"
     df["ds"] = pd.to_datetime(df["ds"]).dt.tz_localize(None)
-    df = df.dropna().reset_index(drop=True)
-    df = df[df["ds"].dt.date < pd.Timestamp.now(tz="America/New_York").date()].reset_index(drop=True)   # séance en cours retirée
+    df = df.dropna()
+    df = df[df["ds"] < pd.Timestamp(END)].reset_index(drop=True)   # rien après le 24/11/2026
+    if len(df) < 500:
+        raise HTTPException(status_code=503, detail="Cours de Merck indisponibles : copiez merck_prices.csv dans ml-api/artefacts/")
     return df, source
 
 
 def prevoir_20_jours(df):
-    """Entraîne NeuralProphet (mêmes réglages que le notebook 2) et renvoie les 20 jours ouvrés suivants."""
+    """Entraîne NeuralProphet (réglages du notebook 2) et renvoie les 20 séances suivantes."""
     from neuralprophet import NeuralProphet, set_log_level, set_random_seed
     set_log_level("ERROR")
     set_random_seed(42)                                     # résultats reproductibles
     m = NeuralProphet(n_lags=N_LAGS, n_forecasts=HORIZON, yearly_seasonality=True,
                       weekly_seasonality=False, daily_seasonality=False,
-                      epochs=60, batch_size=64, learning_rate=0.01)   # learning_rate fixé (PyTorch récent)
+                      epochs=100, batch_size=64, learning_rate=0.01)   # mêmes réglages que creer_modele()
     m.fit(df, freq="B", progress=None)
     prev = m.predict(m.make_future_dataframe(df, periods=HORIZON, n_historic_predictions=False))
     fut = prev[prev["ds"] > df["ds"].max()].reset_index(drop=True)
-    return [(fut.loc[i, "ds"], float(fut.loc[i, f"yhat{i + 1}"])) for i in range(len(fut))]
+    # la k-ième prévision correspond à la k-ième séance à venir (jours fériés exclus)
+    dates = pd.date_range(df["ds"].max() + jours_de_bourse(), periods=HORIZON, freq=jours_de_bourse())
+    return [(dates[i], float(fut.loc[i, f"yhat{i + 1}"])) for i in range(HORIZON)]
+
+
+def prevision_du_notebook():
+    """Lit merck_prevision_20j.csv (colonnes jour, date, prix_prevu) ; None si le fichier n'existe pas."""
+    chemin = os.path.join(ARTEFACTS, "merck_prevision_20j.csv")
+    if not os.path.exists(chemin):
+        return None
+    p = pd.read_csv(chemin)
+    return [(pd.Timestamp(d), float(x)) for d, x in zip(p["date"], p["prix_prevu"])]
 
 
 def erreurs(reels, prevus):
@@ -345,19 +368,24 @@ def backtest(df):
 
 @app.get("/prevision/merck")
 def prevision_merck():
-    """Historique de la dernière année, prévision des 20 prochains jours ouvrés et backtest sur les 20 derniers jours."""
-    if _cache_prevision["jour"] == date.today():
-        return _cache_prevision["resultat"]
+    """Historique de la dernière année, prévision des 20 séances suivant le 24/11/2026 et backtest."""
+    if _cache_prevision:
+        return _cache_prevision
     df, source = charger_cours()
-    futur = prevoir_20_jours(df)                            # prévision des 20 prochains jours
+    futur = prevision_du_notebook()
+    origine = "notebook 2 (merck_prevision_20j.csv)"
+    if futur is None:
+        futur = prevoir_20_jours(df)                        # fichier absent : on réentraîne
+        origine = "NeuralProphet réentraîné par l'API"
     try:
         controle = backtest(df)                             # fiabilité mesurée sur les 20 derniers jours connus
     except Exception:
-        controle = None                                     # la prévision reste affichée sans le backtest
+        controle = None                                     # NeuralProphet absent : la prévision reste affichée
     historique = df.tail(250)
-    resultat = {
+    _cache_prevision.update({
         "action": TICKER,
         "source": source,
+        "origine_prevision": origine,
         "horizon": HORIZON,
         "dernier_cours": round(float(df["y"].iloc[-1]), 2),
         "derniere_date": str(df["ds"].max().date()),
@@ -365,6 +393,5 @@ def prevision_merck():
                        for d, p in zip(historique["ds"], historique["y"])],
         "previsions": [{"jour": i + 1, "date": str(d.date()), "prix": round(p, 2)} for i, (d, p) in enumerate(futur)],
         "backtest": controle,
-    }
-    _cache_prevision.update(jour=date.today(), resultat=resultat)
-    return resultat
+    })
+    return _cache_prevision
