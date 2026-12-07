@@ -30,6 +30,7 @@ urlpatterns = [
     path("api/", include("actualites.urls")),
     path('api/', include('agent.urls')),
     path('api/', include('marches.urls')),
+    path('api/', include('apprentissage.urls')),   # /api/ml/... -> API de Machine Learning (FastAPI)
 
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path( "api/docs/",SpectacularSwaggerView.as_view(url_name="schema"),name="swagger-ui",),
