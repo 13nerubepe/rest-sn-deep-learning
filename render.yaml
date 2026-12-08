@@ -32,10 +32,21 @@ services:
       - key: GOOGLE_API_KEY
         sync: false          # à remplir : clé Gemini pour l'assistant IA
       - key: ML_API_URL
-        value: https://dermapharm-ml-api.onrender.com   # API ML déployée depuis le dépôt sn-deep-learning (dossier ml-api/)
+        value: https://rest-sn-deep-learning-ml.onrender.com   # service ci-dessous (dossier ml-api/)
       - key: ML_API_TIMEOUT
         value: "150"
 
-# L'API de Machine Learning (FastAPI) n'est pas déployée depuis ce dépôt :
-# c'est le service « dermapharm-ml-api », déployé depuis le dépôt sn-deep-learning (dossier ml-api/).
-# Chemin d'un appel : Angular -> Django (/api/ml/...) -> dermapharm-ml-api.
+  # API de Machine Learning (FastAPI, dossier ml-api/), appelée uniquement par Django.
+  # Chemin d'un appel : Angular (dépôt sn-deep-learning) -> Django (/api/ml/...) -> cette API.
+  # Les fichiers des modèles (skin_model.pth, classes.json...) doivent être dans ml-api/artefacts/.
+  - type: web
+    name: rest-sn-deep-learning-ml
+    runtime: python
+    plan: free
+    rootDir: ml-api
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9

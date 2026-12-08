@@ -5,7 +5,9 @@ fastapi
 uvicorn
 python-multipart
 pillow
-pandas
+pandas==2.3.3          # NeuralProphet 0.8 n'accepte pas pandas 3
+numpy==1.26.4          # NeuralProphet 0.8 n'accepte pas numpy 2
 yfinance
-neuralprophet
+neuralprophet==0.8.0   # sans version fixée, pip installe la vieille 0.4.2
+holidays==0.110        # compatible avec NeuralProphet 0.8
 setuptools<81
