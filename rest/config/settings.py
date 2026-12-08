@@ -71,6 +71,7 @@ INSTALLED_APPS = [
     'agent',
     'actualites',
     'synchronisation',
+    'apprentissage',          # passerelle vers l'API de Machine Learning (ml-api/)
 ]
 
 REST_FRAMEWORK = {
@@ -100,6 +101,14 @@ if RENDER_EXTERNAL_HOSTNAME:
     CSRF_TRUSTED_ORIGINS.append(f'https://{RENDER_EXTERNAL_HOSTNAME}')   # pour l'admin Django en ligne
 
 CORS_ALLOW_CREDENTIALS = True
+
+# --- API de Machine Learning (FastAPI, dossier ml-api/) ---------------------
+# Angular appelle Django (/api/ml/...), et Django transmet à FastAPI.
+# En local : FastAPI lancée avec « python -m uvicorn main:app --port 8001 ».
+# En ligne : adresse publique du service FastAPI, ex. https://rest-sn-deep-learning-ml.onrender.com
+ML_API_URL = os.environ.get('ML_API_URL', 'http://127.0.0.1:8001')
+ML_API_TIMEOUT = int(os.environ.get('ML_API_TIMEOUT', '120'))       # secondes (la prévision Merck est longue)
+ML_API_PUBLIQUE = os.environ.get('ML_API_PUBLIQUE', 'True').lower() == 'true'   # False = token JWT exigé
 
 MIDDLEWARE = [
 
