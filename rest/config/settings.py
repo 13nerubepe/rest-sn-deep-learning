@@ -105,9 +105,15 @@ CORS_ALLOW_CREDENTIALS = True
 # --- API de Machine Learning (FastAPI, dossier ml-api/) ---------------------
 # Angular appelle Django (/api/ml/...), et Django transmet à FastAPI.
 # En local : FastAPI lancée avec « python -m uvicorn main:app --port 8001 ».
-# En ligne : adresse publique du service FastAPI, ex. https://rest-sn-deep-learning-ml.onrender.com
-ML_API_URL = os.environ.get('ML_API_URL', 'http://127.0.0.1:8001')
-ML_API_TIMEOUT = int(os.environ.get('ML_API_TIMEOUT', '120'))       # secondes (la prévision Merck est longue)
+# En ligne : https://dermapharm-ml-api.onrender.com par défaut (variable ML_API_URL pour en changer)
+# En ligne (Render), sans variable ML_API_URL : le service déjà déployé « dermapharm-ml-api ».
+ML_API_URL = os.environ.get(
+    'ML_API_URL',
+    'https://dermapharm-ml-api.onrender.com' if RENDER_EXTERNAL_HOSTNAME else 'http://127.0.0.1:8001',
+)
+# 28 s : sous la limite de 30 s de gunicorn sur Render ; l'API ML répond toujours avant
+# (prévision en cache, ou « calcul en cours » que l'interface relance discrètement).
+ML_API_TIMEOUT = int(os.environ.get('ML_API_TIMEOUT', '28'))
 ML_API_PUBLIQUE = os.environ.get('ML_API_PUBLIQUE', 'True').lower() == 'true'   # False = token JWT exigé
 
 MIDDLEWARE = [
