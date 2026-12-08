@@ -32,22 +32,10 @@ services:
       - key: GOOGLE_API_KEY
         sync: false          # à remplir : clé Gemini pour l'assistant IA
       - key: ML_API_URL
-        sync: false          # à remplir : adresse publique de l'API ML, ex. https://rest-sn-deep-learning-ml.onrender.com
+        value: https://dermapharm-ml-api.onrender.com   # API ML déployée depuis le dépôt sn-deep-learning (dossier ml-api/)
       - key: ML_API_TIMEOUT
         value: "150"
 
-  # API de Machine Learning (dossier ml-api/), appelée UNIQUEMENT par Django.
-  # Angular -> Django (/api/ml/...) -> cette API.
-  # Attention : torch + neuralprophet demandent beaucoup de mémoire ; l'offre gratuite
-  # (512 Mo) peut être insuffisante. Le modèle skin_model.pth + classes.json doivent
-  # être présents dans ml-api/artefacts/ pour la classification.
-  - type: web
-    name: rest-sn-deep-learning-ml
-    runtime: python
-    plan: free
-    rootDir: ml-api
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
-    envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.8
+# L'API de Machine Learning (FastAPI) n'est pas déployée depuis ce dépôt :
+# c'est le service « dermapharm-ml-api », déployé depuis le dépôt sn-deep-learning (dossier ml-api/).
+# Chemin d'un appel : Angular -> Django (/api/ml/...) -> dermapharm-ml-api.
